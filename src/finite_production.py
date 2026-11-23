@@ -4,9 +4,7 @@ import numpy as np
 from scipy.special import roots_legendre
 from scipy.optimize import brentq
 import model
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from plot_finite_production import render
 
 def kernel_at_epoch(tau,order=128):
     nodes,weights=roots_legendre(order)
@@ -43,44 +41,6 @@ def solve(tau,order=128):
                 boundary_tangent=float(tangent(0)))
 
 
-def plot(rows,transition):
-    """Show the physical support and number fractions of the minimizing law."""
-    plt.rcParams.update({'font.size':9,'font.family':'DejaVu Sans',
-        'axes.spines.top':False,'axes.spines.right':False,
-        'legend.frameon':False,'pdf.fonttype':42})
-    fields=['start_over_mu','lower_node_over_mu','upper_node_over_mu',
-            'lower_number_fraction','upper_number_fraction']
-    arrays={k:np.array([r[k] for r in rows]) for k in fields}
-    assert all(np.isfinite(v).all() and len(v)==len(rows) for v in arrays.values())
-    start=arrays['start_over_mu']; example=np.flatnonzero(start==1.)[0]
-    fig,axes=plt.subplots(1,2,figsize=(7,2.75),layout='constrained')
-    colors=['#294d69','#ad641e']; styles=['-','--']
-    for ax in axes:
-        ax.axvline(transition,color='#888888',ls=':',lw=.9,zorder=0)
-        ax.set_xscale('log')
-        ax.set(xlim=(.1,3.),xlabel=r'Production epoch, $a_{\mathrm{i}}/\mu$')
-        ax.set_xticks([.1,.3,1,3],['0.1','0.3','1','3'])
-    for j,(key,label) in enumerate([('lower_node_over_mu',r'$x_*/\mu$'),
-                                     ('upper_node_over_mu',r'$y_*/\mu$')]):
-        value=arrays[key]
-        axes[0].plot(start,value,color=colors[j],ls=styles[j],lw=1.7,label=label)
-        axes[0].plot(1.,value[example],'o',color=colors[j],ms=3.8)
-    axes[0].set(ylabel='Momentum in units of the mean',ylim=(-.12,5.8),title='Minimizing momenta')
-    axes[0].annotate(r'$a_{\mathrm{i}}/\mu\simeq'+f'{transition:.3f}'+r'$',
-                     xy=(transition,5.6),xytext=(-5,0),textcoords='offset points',
-                     ha='right',va='top',fontsize=8)
-    for j,(key,label) in enumerate([('lower_number_fraction',r'$1-p_*$'),
-                                     ('upper_number_fraction',r'$p_*$')]):
-        value=arrays[key]
-        axes[1].plot(start,value,color=colors[j],ls=styles[j],lw=1.7,label=label)
-        axes[1].plot(1.,value[example],'o',color=colors[j],ms=3.8)
-    axes[1].set(ylabel='Particle number fraction',ylim=(0,1),title='Population of each momentum')
-    for ax in axes:
-        ax.title.set_fontsize(10); ax.legend(fontsize=9,loc='upper left')
-    fig.savefig(model.ROOT/'figures/finite_production.pdf')
-    fig.savefig(model.ROOT/'figures/finite_production.png',dpi=300)
-    plt.close(fig)
-
 def main():
     transition=brentq(lambda t:solve(t)['boundary_tangent'],.1,3,xtol=1e-12)
     starts=np.unique(np.r_[np.geomspace(.1,3,151),transition,1.])
@@ -93,11 +53,14 @@ def main():
         checks.append(dict(tau=t,lower_node_difference=a['lower_node_over_mu']-b['lower_node_over_mu'],
                            minimum_difference_Mpc=a['minimum_Mpc']-b['minimum_Mpc']))
     out=model.ROOT/'results'
+    out.mkdir(exist_ok=True)
     with (out/'finite_production.csv').open('w') as f:
         writer=csv.DictWriter(f,fieldnames=rows[0]);writer.writeheader();writer.writerows(rows)
     (out/'finite_production.json').write_text(json.dumps(dict(transition_start_over_mu=transition,
         B=1+model.CV2,end_a=1.,epoch_range_over_mu=[.1,3.],checks=checks),indent=2)+'\n')
-    plot(rows,transition)
+    figures = model.ROOT / 'figures'
+    figures.mkdir(exist_ok=True)
+    render(out, figures/'finite_production.pdf', png=figures/'finite_production.png')
     print('Finite-epoch scan:',len(rows),'epochs; onset a_i / mu =',transition)
     print('Endpoint rows:',rows[0],rows[-1])
 

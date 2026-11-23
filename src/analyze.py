@@ -1,4 +1,4 @@
-"""Generate paper tables and figures from the solver outputs and analytic kernels."""
+"""Calculate the benchmark distances, half-power scales and convergence tables."""
 import argparse
 import csv
 import json
@@ -7,9 +7,7 @@ from scipy.integrate import simpson
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import brentq
 from scipy.special import gamma
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
+from plot_distances import render as plot_distances
 import model
 from model import ROOT, MU, CV2, AEQ, scaled_total, H, C, weights_scales, kernel, mean_distance
 from class_spectra import crossing
@@ -17,8 +15,6 @@ from class_spectra import crossing
 RES=ROOT/'results'
 FIG=ROOT/'figures'
 MIX=[.4,.65,.9]
-COL=['#117788','#995108','#743690']
-STY=['-','--','-.']
 def dump_csv(path,records):
     with path.open('w',newline='') as file:
         out=csv.DictWriter(file,fieldnames=records[0].keys())
@@ -95,9 +91,6 @@ def integrated_path(name):
     return direct,live,moments
 
 def distance_figure():
-    plt.rcParams.update({'font.size':9,'font.family':'DejaVu Sans','axes.spines.top':False,
-                         'axes.spines.right':False,'legend.frameon':False,'pdf.fonttype':42})
-    fig,axes=plt.subplots(1,2,figsize=(7.0,2.75),layout='constrained')
     weights=np.linspace(1/3+.0001,.987,75)
     envelope=[]
     for end in (AEQ,1.):
@@ -107,49 +100,22 @@ def distance_figure():
             envelope.append({'a_end':end,'w':w,'lower_Mpc':lower,
                              'mean_Mpc':mean_distance(w,end,64),'upper_Mpc':upper})
     dump_csv(RES/'distance_envelope.csv',envelope)
-    ax=axes[0]
-    seq=[r for r in envelope if r['a_end']==1.]
-    # The general moment bounds are independent of the mixture parameter.
-    # Only the two-component family needs samples strictly inside (1/3, 1).
-    lower,upper=seq[0]['lower_Mpc'],seq[0]['upper_Mpc']
-    ax.axhspan(lower,upper,facecolor='#e0eeeb',edgecolor='none')
-    boundary='#41645e'
-    ax.axhline(upper,color=boundary,lw=1.0,ls='--')
-    ax.axhline(lower,color=boundary,lw=1.0)
-    ax.annotate('Supremum (approached)',(.35,upper),xytext=(0,3),
-                textcoords='offset points',va='bottom',fontsize=8)
-    ax.annotate('Minimum (attained)',(.35,lower),xytext=(0,-3),
-                textcoords='offset points',va='top',fontsize=8)
-    ax.plot(weights,[r['mean_Mpc'] for r in seq],color='#223b49',lw=1.6)
-    ax.annotate('Two-component mixtures',(.60,mean_distance(.60)),xytext=(.43,.1227),
-                fontsize=8,arrowprops={'arrowstyle':'-','color':'#42515a','lw':.75})
-    for w,c in zip(MIX,COL):
-        ax.plot(w,mean_distance(w),marker='o',color=c,ms=4)
-    ax.set(xlabel='Number fraction in the colder component, $w$',ylabel='Mean comoving distance [Mpc]',
-           xlim=(1/3,1),ylim=(.115,.127))
-    ax.set_xticks([1/3,.5,.75,1],[r'$1/3$','0.5','0.75','1'])
-    ax=axes[1]
     x=np.geomspace(.004,16,400)
     profiles=[]
-    for w,c,style in zip(MIX,COL,STY):
+    for w in MIX:
         pdf=sum(p*(2.5*x/s)**2.5*np.exp(-2.5*x/s)/gamma(2.5) for p,s in weights_scales(w))
         for xx,p in zip(x,pdf): profiles.append(dict(w=w,r_over_mean=xx,dP_dlogr=p))
-        ax.semilogx(x,pdf,color=c,ls=style,lw=1.6,label=f'$w={w:.2f}$')
-    ax.set(xlabel=r'Momentum in units of the mean, $r/\mu$',ylabel=r'$d\mathcal{P}/d\ln r$',xlim=(.015,14),ylim=(0,.57))
-    ax.legend(fontsize=8)
-    fig.savefig(FIG/'distances.pdf')
-    fig.savefig(FIG/'distances.png',dpi=300)
-    plt.close(fig)
     dump_csv(RES/'distribution_curves.csv',profiles)
+    markers = [(w, mean_distance(w)) for w in MIX]
+    plot_distances(RES, FIG/'distances.pdf', markers, png=FIG/'distances.png')
 
 def main():
     distance_figure()
-    fig,axes=plt.subplots(1,2,figsize=(7,2.8),layout='constrained')
     k,cdm=load_pk('cdm','fine')
     k0,cdm0=load_pk('cdm','base')
     assert np.array_equal(k,k0)
     rows=[]; curves=[]
-    for w,c,style in zip(MIX,COL,STY):
+    for w in MIX:
         name=f'{w:.2f}'
         kf,p=load_pk(name,'fine'); kb,pb=load_pk(name,'base')
         assert np.array_equal(k,kf) and np.array_equal(k,kb)
@@ -178,27 +144,6 @@ def main():
                      split_max_rel_near_half_percent=100*np.max(abs(split[near_half]/ratio[near_half]-1)))
         rows.append(r)
         curves.extend(dict(w=w,k_h_per_Mpc=ki,ratio_fine=ri,ratio_base=bi) for ki,ri,bi in zip(k,ratio,low))
-        axes[0].semilogx(k,ratio,color=c,ls=style,lw=1.6,label=f'$w={w:.2f}$')
-    axes[0].axhline(.5,color='#666666',lw=.8,ls=':',zorder=0)
-    for point in endpoint_crossing('fine'):
-        axes[0].plot(point['k_h_per_Mpc'],point['power_ratio_at_crossing'],marker='D',
-                     ms=4,mfc='white',mec='#1e2830',mew=.9,ls='none',label='Endpoint crossing')
-    axes[0].set(ylabel=r'$P_{w}/P_{\rm CDM}$',ylim=(0,1.045),title='Three scale mixtures')
-    axes[0].legend(fontsize=8,loc='lower left')
-    axes[1].axhline(1,color='#666666',lw=.8,ls=':',zorder=0)
-    km,matched=load_pk('matched','fine')
-    kr,reference=load_pk('0.65','fine')
-    assert np.array_equal(k,km) and np.array_equal(k,kr)
-    axes[1].semilogx(k,matched/reference,color='#294d69',lw=1.7)
-    axes[1].set(ylabel=r'$P_{\rm M}/P_{0.65}$',title='Equal mean distance')
-    axes[1].set_yticks([.85,.90,.95,1])
-    for ax in axes:
-        ax.set(xlabel=r'$k$ [$h\,\mathrm{Mpc}^{-1}$]',xlim=(.5,85))
-        ax.set_xticks([.5,1,3,10,30,85],['0.5','1','3','10','30','85'])
-        ax.title.set_fontsize(10)
-    fig.savefig(FIG/'linear_power.pdf')
-    fig.savefig(FIG/'linear_power.png',dpi=300)
-    plt.close(fig)
     dump_csv(RES/'benchmarks.csv',rows)
     dump_csv(RES/'transfer_ratios.csv',curves)
     vals=dict(mean_r=MU,variance_over_mean_squared=CV2,a_eq=AEQ,
