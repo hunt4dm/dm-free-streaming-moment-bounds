@@ -1,8 +1,7 @@
 .venv/
-.cache/
 __pycache__/
 *.py[cod]
+.lake/
 .DS_Store
 /results/
-/figures/
-/application/scalar_decay/results/
+/run/
