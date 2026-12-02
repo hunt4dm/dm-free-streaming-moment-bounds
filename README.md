@@ -1,5 +1,7 @@
 # Free-streaming distance bounds and Lyman-α forest mass limits for nonthermal dark matter
 
+[arXiv:2611.39525](https://arxiv.org/abs/2611.39525)
+
 ## Distance bounds and mass limits
 
 In a Python 3.11 virtual environment, run:
